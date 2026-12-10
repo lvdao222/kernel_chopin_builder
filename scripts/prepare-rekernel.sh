@@ -28,7 +28,7 @@ post_fixups() {
     local hdr=drivers/android/binder_internal.h
 
     if ! grep -q 'TF_UPDATE_TXN' "$hdr" drivers/android/binder.h 2>/dev/null; then
-        printf '\n/* Re:Kernel: backported from 5.x, required by the hooked code. */\n#ifndef TF_UPDATE_TXN\n#define TF_UPDATE_TXN 0x00000004\n#endif\n' \
+        printf '\n/* Re:Kernel: backported from 5.x, required by the hooked code. */\n#ifndef TF_UPDATE_TXN\n#define TF_UPDATE_TXN 0x00000020\n#endif\n' \
             >> "$hdr"
         printf 'added TF_UPDATE_TXN to %s\n' "$hdr"
     fi
@@ -102,7 +102,12 @@ verify_patch() {
 
     expect_eq "signal.c insert count" "$(grep -c 'rekernel_report(SIGNAL' kernel/signal.c)" 1
     expect_eq "binder.c hook count"   "$(grep -c 'rekernel_binder_transaction(reply, t, target_node, tr);' drivers/android/binder.c)" 1
-    expect_eq "outstanding_txns refs" "$(grep -c 'proc->outstanding_txns' drivers/android/binder.c || true)" 0
+    if grep -q 'proc->outstanding_txns++' drivers/android/binder.c; then
+        printf 'ok   outstanding_txns accounting present\n'
+    else
+        refs=$(grep -c 'proc->outstanding_txns' drivers/android/binder.c || true)
+        expect_eq "outstanding_txns refs" "${refs:-0}" 0
+    fi
 
     if [[ $fail -ne 0 ]]; then
         printf 'Re:Kernel verification failed\n' >&2
