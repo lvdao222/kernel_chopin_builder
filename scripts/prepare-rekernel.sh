@@ -63,6 +63,30 @@ post_fixups() {
     done
 }
 
+# Some vendor trees (including the chopin fork) ship an older network-only
+# Re:Kernel copy under drivers/net/rekernel. Building it next to the upstream
+# integration duplicates rekernel_report, so drop the stale copy and unwire it.
+drop_vendored_rekernel() {
+    local dropped=0
+
+    if [[ -d drivers/net/rekernel ]]; then
+        rm -rf drivers/net/rekernel
+        dropped=1
+    fi
+    if [[ -f drivers/net/Kconfig ]]; then
+        sed -i '/^[[:space:]]*source "drivers\/net\/rekernel\/Kconfig"/d' drivers/net/Kconfig
+    fi
+    if [[ -f drivers/net/Makefile ]]; then
+        sed -i '/^[[:space:]]*obj-\$(CONFIG_REKERNEL)[[:space:]]*+=[[:space:]]*rekernel\/[[:space:]]*$/d' \
+            drivers/net/Makefile
+    fi
+
+    if (( dropped )); then
+        printf 'dropped vendored drivers/net/rekernel (superseded by Re:Kernel %s)\n' \
+            "$REKERNEL_REF"
+    fi
+}
+
 verify_patch() {
     local fail=0
 
@@ -118,6 +142,7 @@ verify_patch() {
 
 case "${1:-}" in
     apply)
+        drop_vendored_rekernel
         fetch_rekernel
         bash "$REKERNEL_MIRROR/Integrate/patches.sh"
         post_fixups
