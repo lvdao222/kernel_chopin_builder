@@ -1,0 +1,51 @@
+# chopin 内核构建器
+
+保留 [weak-sudo/kernel_mt6893](https://github.com/weak-sudo/kernel_mt6893) 的
+GitHub Actions 工作流功能，但构建用的内核源码不再来自本仓库，而是在每次运行时从
+[Hwhmi/kernel_xiaomi_mt6891chopin](https://github.com/Hwhmi/kernel_xiaomi_mt6891chopin)
+拉取。
+
+## 工作流
+
+- `.github/workflows/chopin-ares-kernel.yml`
+  基础构建：`stock` / `bakasu` / `susfs`，可选 Droidspaces，上传 `Image.gz-dtb`。
+- `.github/workflows/build-kernel-features.yml`
+  完整构建：Re:Kernel、KPatch-Next（含 KPM 嵌入）、AnyKernel3 打包并发布到
+  `latest-ak3` release。
+
+## 源码如何进入工作区
+
+每个工作流都会：
+
+1. 检出本仓库（只包含工作流和构建工具）。
+2. 把 `Hwhmi/kernel_xiaomi_mt6891chopin` 的指定 ref（默认 `chopin_16`）浅克隆到
+   `$GITHUB_WORKSPACE/kernel`，并初始化子模块（BakaSU）。
+3. 把本仓库的构建工具覆盖到源码树：
+   - `scripts/*.sh` → `kernel/scripts/`
+   - `patches/` → `kernel/patches/`
+   - `arch/arm64/configs/{droidspaces,rekernel,kpatch}.config` →
+     `kernel/arch/arm64/configs/`
+4. 在 `kernel/` 中执行原有的 `build-chopin-family.sh` 或
+   `build-with-features.sh`。
+
+defconfig、驱动、Binder 等内核代码始终来自 fork。
+
+## 输入说明
+
+| 输入 | 说明 |
+| --- | --- |
+| `device` | `chopin`（mt6891）。`ares` 仅在源码提供 `ares_defconfig` 时可构建。 |
+| `mode` | `stock` 无 root；`bakasu` 仅 BakaSU；`susfs` BakaSU + SUSFS。 |
+| `integrations` | `rekernel`、`kpatch` 或两者。 |
+| `droidspaces` | 合并 `droidspaces.config` 片段。 |
+| `kernel_ref` | 源码分支 / 标签，留空使用 `chopin_16`。 |
+| `localversion` | 自定义内核名后缀。 |
+
+## 说明
+
+- fork 的 `chopin_defconfig` 默认启用 BakaSU + SUSFS；`stock` 模式会在构建时剥离
+  `CONFIG_KSU` 并重新 `olddefconfig`。
+- fork 已内置 BakaSU 子模块（`drivers/kernelsu` → `BakaSU/kernel`），构建时直接复用；
+  `prepare-bakasu.sh` 只在源码没有内置 BakaSU 时才回退到上游拉取 + SUSFS 补丁。
+- `ares` 属于 mt6893，该 fork 没有对应 defconfig，脚本会立即报错并给出提示。
+- `bakasu_ref` 在复用 fork 内置 BakaSU 时不生效（保持 fork 锁定的子模块提交）。
