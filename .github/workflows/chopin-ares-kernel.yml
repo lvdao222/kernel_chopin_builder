@@ -1,5 +1,5 @@
 name: Build Chopin or Ares kernel
-run-name: Build ${{ inputs.device }} kernel (${{ inputs.mode }})
+run-name: Build ${{ inputs.device }} kernel (${{ inputs.manager }}${{ inputs.susfs && inputs.manager != 'stock' && ' + SUSFS' || '' }})
 
 on:
   workflow_dispatch:
@@ -12,15 +12,40 @@ on:
         options:
           - chopin
           - ares
-      mode:
-        description: 'Kernel mode (stock without root, BakaSU only, or BakaSU with SUSFS)'
+      manager:
+        description: 'KSU manager (stock = no root, bakasu, sukisu, finasu)'
         type: choice
         required: true
-        default: stock
+        default: bakasu
         options:
           - stock
           - bakasu
-          - susfs
+          - sukisu
+          - finasu
+      susfs:
+        description: Enable SUSFS (ignored for stock)
+        type: boolean
+        default: true
+      sukisu_ref:
+        description: 'SukiSU-Nova ref (defaults to the pinned builtin-new commit)'
+        type: string
+        required: false
+        default: ''
+      finasu_ref:
+        description: 'FinaSU ref (defaults to v2.0.2)'
+        type: string
+        required: false
+        default: ''
+      manager_sign_size:
+        description: 'Manager certificate size override, e.g. 0x2cc (empty = auto)'
+        type: string
+        required: false
+        default: ''
+      manager_sign_hash:
+        description: 'Manager certificate SHA-256 override (empty = auto)'
+        type: string
+        required: false
+        default: ''
       droidspaces:
         description: Enable Droidspaces-OSS kernel support
         type: boolean
@@ -52,6 +77,8 @@ env:
   KERNEL_REF: ${{ inputs.kernel_ref || 'chopin_16' }}
   KERNEL_DIR: ${{ github.workspace }}/kernel
   NOMOUNT_REF: ${{ inputs.nomount_ref || 'v2.3.1' }}
+  SUKISU_REF: ${{ inputs.sukisu_ref || '5a3ec4145059ed2c4f22c70a16a28a616e104c33' }}
+  FINASU_REF: ${{ inputs.finasu_ref || 'v2.0.2' }}
 
 jobs:
   build:
@@ -125,24 +152,47 @@ jobs:
           NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
         run: bash scripts/prepare-nomount.sh "$NOMOUNT_REF"
 
+      - name: Prepare KSU manager
+        if: inputs.manager != 'stock'
+        shell: bash
+        working-directory: kernel
+        env:
+          MANAGER: ${{ inputs.manager }}
+          SUKISU_REF: ${{ env.SUKISU_REF }}
+          FINASU_REF: ${{ env.FINASU_REF }}
+        run: bash scripts/prepare-ksu.sh "$MANAGER"
+
+      - name: Resolve manager signature
+        if: inputs.manager == 'sukisu' || inputs.manager == 'finasu'
+        shell: bash
+        working-directory: kernel
+        env:
+          MANAGER: ${{ inputs.manager }}
+          FINASU_REF: ${{ env.FINASU_REF }}
+          MANAGER_SIGN_SIZE: ${{ inputs.manager_sign_size }}
+          MANAGER_SIGN_HASH: ${{ inputs.manager_sign_hash }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/resolve-manager-signature.sh "$MANAGER" "$FINASU_REF" >> "$GITHUB_ENV"
+
       - name: Build kernel and device tree
         id: compile
         shell: bash
         working-directory: kernel
         env:
           DEVICE: ${{ inputs.device }}
-          MODE: ${{ inputs.mode }}
+          MANAGER: ${{ inputs.manager }}
+          SUSFS: ${{ inputs.susfs }}
           DROIDSPACES: ${{ inputs.droidspaces }}
           NOMOUNT: ${{ inputs.nomount }}
           BAKASU_REF: ${{ inputs.bakasu_ref }}
         run: |
-          bash scripts/build-chopin-family.sh "$DEVICE" "$MODE" "$RUNNER_TEMP/kernel-out" 2>&1 |
+          bash scripts/build-chopin-family.sh "$DEVICE" "$MANAGER" "$RUNNER_TEMP/kernel-out" 2>&1 |
             tee "$RUNNER_TEMP/kernel-build.log"
 
       - name: Upload kernel
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.device }}-${{ inputs.mode }}${{ inputs.droidspaces && '-droidspaces' || '' }}-${{ github.sha }}
+          name: ${{ inputs.device }}-${{ inputs.manager }}${{ inputs.susfs && inputs.manager != 'stock' && '-susfs' || '' }}${{ inputs.droidspaces && '-droidspaces' || '' }}-${{ github.sha }}
           include-hidden-files: true
           if-no-files-found: error
           path: |
@@ -155,5 +205,5 @@ jobs:
         if: failure() && steps.compile.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.device }}-${{ inputs.mode }}-failed-build-log
+          name: ${{ inputs.device }}-${{ inputs.manager }}-failed-build-log
           path: ${{ runner.temp }}/kernel-build.log

@@ -3,13 +3,14 @@
 # Build a device kernel once, with the requested feature fragments merged
 # before the single compile pass.
 #
-# Usage: build-with-features.sh {chopin|ares} {stock|bakasu|susfs|sukisu} OUTPUT_DIR
+# Usage: build-with-features.sh {chopin|ares} {stock|bakasu|sukisu|finasu} OUTPUT_DIR
 #
 # INTEGRATIONS: rekernel | kpatch | rekernel+kpatch | "" (none)
+# SUSFS: true | false
 set -euo pipefail
 
 if [[ $# != 3 ]]; then
-    printf 'Usage: %s {chopin|ares} {stock|bakasu|susfs|sukisu} OUTPUT_DIR\n' "$0" >&2
+    printf 'Usage: %s {chopin|ares} {stock|bakasu|sukisu|finasu} OUTPUT_DIR\n' "$0" >&2
     exit 2
 fi
 
@@ -25,8 +26,14 @@ case "$nomount" in
     *) printf 'NOMOUNT must be true or false\n' >&2; exit 2 ;;
 esac
 
+susfs=${SUSFS:-true}
+case "$susfs" in
+    true|false) ;;
+    *) printf 'SUSFS must be true or false\n' >&2; exit 2 ;;
+esac
+
 device=$1
-mode=$2
+manager=$2
 output=$(realpath -m "$3")
 integrations=${INTEGRATIONS:-}
 localversion=${LOCALVERSION:-}
@@ -38,10 +45,11 @@ case "$device" in
     chopin|ares) ;;
     *) printf 'Unsupported device: %s\n' "$device" >&2; exit 2 ;;
 esac
-case "$mode" in
-    stock|bakasu|susfs|sukisu) ;;
-    *) printf 'Unsupported build mode: %s\n' "$mode" >&2; exit 2 ;;
+case "$manager" in
+    stock|bakasu|sukisu|finasu) ;;
+    *) printf 'Unsupported KSU manager: %s\n' "$manager" >&2; exit 2 ;;
 esac
+[[ "$manager" == stock ]] && susfs=false
 
 cd "$(dirname "$0")/.."
 # The source tree decides which devices exist. The chopin fork has no
@@ -57,24 +65,27 @@ flock 9
 
 unset KBUILD_KSU
 root_commit=none
-case "$mode" in
-    bakasu|susfs)
-        sh scripts/prepare-bakasu.sh
-        export KBUILD_KSU=1
-        root_commit=$(git -C drivers/kernelsu rev-parse HEAD)
-        ;;
-    sukisu)
-        # SukiSU builtin owns drivers/kernelsu; it must not coexist with BakaSU.
-        bash scripts/prepare-sukisu.sh apply
-        export KBUILD_KSU=1
-        root_commit=$(git -C .sukisu rev-parse HEAD)
-        ;;
-esac
+if [[ "$manager" != stock ]]; then
+    bash scripts/prepare-ksu.sh "$manager"
+    export KBUILD_KSU=1
+    root_commit=$(git -C drivers/kernelsu rev-parse HEAD)
+fi
 
 mkdir -p "$output"
 kmake=(make O="$output" ARCH=arm64 CC=clang LD=ld.lld
        CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android-
        CROSS_COMPILE_ARM32=arm-linux-androideabi- CROSS_COMPILE_COMPAT=arm-linux-androideabi-)
+if [[ "$manager" == finasu ]]; then
+    # FinaSU's preinit runner needs $(objtree)/usr/include and must not be
+    # silently skipped.
+    kmake+=(KSU_REQUIRE_PREINIT=1)
+fi
+if [[ -n "${KSU_EXPECTED_SIZE:-}" ]]; then
+    kmake+=("KSU_EXPECTED_SIZE=$KSU_EXPECTED_SIZE")
+fi
+if [[ -n "${KSU_EXPECTED_HASH:-}" ]]; then
+    kmake+=("KSU_EXPECTED_HASH=$KSU_EXPECTED_HASH")
+fi
 "${kmake[@]}" "${device}_defconfig"
 
 # Collect every fragment first, then merge them in a single pass so the
@@ -107,7 +118,7 @@ if (( ${#fragments[@]} > 0 )); then
     "${kmake[@]}" olddefconfig
 fi
 
-if [[ "$mode" == stock ]]; then
+if [[ "$manager" == stock ]]; then
     # Sources that vendor BakaSU keep CONFIG_KSU=y in their defconfig, so a
     # stock build has to strip it before compiling.
     if grep -Eq '^CONFIG_KSU(_[A-Z0-9_]+)?=[ym]$' "$output/.config"; then
@@ -118,10 +129,28 @@ if [[ "$mode" == stock ]]; then
         printf 'Stock config unexpectedly enables BakaSU\n' >&2
         exit 1
     fi
-elif [[ "$mode" == sukisu ]]; then
-    bash scripts/configure-sukisu.sh "$output/.config" "${kmake[@]}"
 else
-    bash scripts/configure-bakasu.sh "$output/.config" "$mode" "${kmake[@]}"
+    case "$manager" in
+        bakasu)
+            bakasu_mode=bakasu
+            [[ "$susfs" == true ]] && bakasu_mode=susfs
+            bash scripts/configure-bakasu.sh "$output/.config" "$bakasu_mode" "${kmake[@]}"
+            ;;
+        sukisu)
+            bash scripts/configure-sukisu.sh "$output/.config" "$susfs" "${kmake[@]}"
+            ;;
+        finasu)
+            bash scripts/configure-finasu.sh "$output/.config" "$susfs" "${kmake[@]}"
+            ;;
+    esac
+fi
+
+if [[ "$manager" == sukisu ]]; then
+    printf 'note: SukiSU built-in KPM requires Linux 5.10+; CONFIG_KPM stays off on 4.14\n'
+    case "$integration_list" in
+        *,kpatch,*) ;;
+        *) printf 'warning: sukisu without kpatch has no KPM backend on 4.14\n' >&2 ;;
+    esac
 fi
 
 # Optional custom kernel name. Everything after the numeric version is
@@ -194,6 +223,9 @@ if [[ "${WERROR:-true}" != true ]]; then
     export KCFLAGS="${KCFLAGS:-} -Wno-error"
     printf 'Werror relaxed via KCFLAGS=%s\n' "$KCFLAGS"
 fi
+if [[ "$manager" == finasu ]]; then
+    "${kmake[@]}" headers_install
+fi
 # Generate SELinux and init headers before compiling the rest of the tree.
 "${kmake[@]}" -j"$jobs" security/selinux/ init/
 "${kmake[@]}" -j"$jobs" Image.gz-dtb
@@ -201,9 +233,9 @@ test -s "$output/arch/arm64/boot/Image.gz-dtb"
 
 kernel_release=$(cat "$output/include/config/kernel.release" 2>/dev/null || echo unknown)
 {
-    printf 'device=%s\nmode=%s\nintegrations=%s\nkernel_commit=%s\nroot_commit=%s\ndroidspaces=%s\nnomount=%s\nkernel_release=%s\nlocalversion=%s\n' \
-        "$device" "$mode" "$integrations" "$(git rev-parse HEAD)" "$root_commit" "$droidspaces" \
+    printf 'device=%s\nmanager=%s\nsusfs=%s\nintegrations=%s\nkernel_commit=%s\nroot_commit=%s\ndroidspaces=%s\nnomount=%s\nkernel_release=%s\nlocalversion=%s\n' \
+        "$device" "$manager" "$susfs" "$integrations" "$(git rev-parse HEAD)" "$root_commit" "$droidspaces" \
         "$nomount" "$kernel_release" "$localversion"
-    grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|FREEZER|CGROUP_FREEZER|KSU|KSU_SUSFS|THREAD_INFO_IN_TASK|NOMOUNT|KEYS|LOCALVERSION)=' \
+    grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|FREEZER|CGROUP_FREEZER|KSU|KSU_SUSFS|KSU_SUSFS_INLINE_HOOK|KSU_HOOK_TRACEPOINT|KSU_TAMPER_SYSCALL_TABLE|KPM|THREAD_INFO_IN_TASK|NOMOUNT|KEYS|LOCALVERSION)=' \
         "$output/.config" | sort
 } > "$output/build-info.txt"

@@ -8,8 +8,8 @@ GitHub Actions 工作流功能，但构建用的内核源码不再来自本仓�
 ## 工作流
 
 - `.github/workflows/chopin-ares-kernel.yml`
-  基础构建：`stock` / `bakasu` / `susfs`，可选 Droidspaces / NoMount，上传
-  `Image.gz-dtb`。
+  基础构建：`stock` / `bakasu` / `sukisu` / `finasu`，独立 SUSFS 开关，可选
+  Droidspaces / NoMount，上传 `Image.gz-dtb`。
 - `.github/workflows/build-kernel-features.yml`
   完整构建：Re:Kernel、KPatch-Next（含 KPM 嵌入）、NoMount、AnyKernel3 打包并发布到
   `latest-ak3` release。
@@ -36,13 +36,35 @@ defconfig、驱动、Binder 等内核代码始终来自 fork。
 | 输入 | 说明 |
 | --- | --- |
 | `device` | `chopin`（mt6891）。`ares` 仅在源码提供 `ares_defconfig` 时可构建。 |
-| `mode` | `stock` 无 root；`bakasu` 仅 BakaSU；`susfs` BakaSU + SUSFS。 |
+| `manager` | 每次构建选择一个：`stock`（无 root）、`bakasu`、`sukisu`、`finasu`。 |
+| `susfs` | 是否启用 SUSFS（默认开）；`stock` 忽略该开关。 |
 | `integrations` | `rekernel`、`kpatch` 或两者。 |
 | `droidspaces` | 合并 `droidspaces.config` 片段。 |
 | `nomount` | 按官方非 GKI 方式把 NoMount 以 built-in 集成到 `fs/nomount`（默认开启）。 |
 | `nomount_ref` | NoMount 分支 / 标签，留空使用 `v2.3.1`。 |
+| `sukisu_ref` | SukiSU-Nova 分支 / 提交，留空使用锁定的 `builtin-new` 提交。 |
+| `finasu_ref` | FinaSU 分支 / 标签，留空使用 `v2.0.2`。 |
+| `manager_sign_size/hash` | 覆盖管理器证书大小 / SHA-256；FinaSU 默认从对应 release APK 自动解析。 |
 | `kernel_ref` | 源码分支 / 标签，留空使用 `chopin_16`。 |
 | `localversion` | 自定义内核名后缀。 |
+
+## 管理器路线
+
+| `manager` | 驱动 | SUSFS 配置 |
+| --- | --- | --- |
+| `bakasu` | fork 内置 BakaSU 子模块 | `CONFIG_KSU_SUSFS=y`（关闭时走 manual hook） |
+| `sukisu` | `SukiSU-Nova/SukiSU-Nova` `builtin-new` | `CONFIG_KSU_SUSFS=y` + `KSU_SUSFS_INLINE_HOOK=y`；关闭 SUSFS 时用 `KSU_TAMPER_SYSCALL_TABLE=y` |
+| `finasu` | `LyraVoid/FinaSU` | `CONFIG_KSU_SUSFS=y` + `KSU_HOOK_TRACEPOINT=y` |
+
+- 三者的 `drivers/kernelsu`、`CONFIG_KSU` 命名空间互斥，因此**一次构建只能选一个管理器**。
+- 多管理器支持使用各管理器自身机制：BakaSU 的 `KSU_MULTI_MANAGER_SUPPORT`、SukiSU 的
+  dynamic manager、FinaSU 的 `KSU_DYNAMIC_MANAGER`，均为默认开启。
+- **4.14 上的 KPM**：SukiSU-Nova 的内置 KPM 只在 5.10+ 编译，本树会强制
+  `CONFIG_KPM=n`；KPM 统一由 `integrations` 中的 `kpatch`（KPatch-Next）提供，未勾选
+  kpatch 时 sukisu 只会在日志里告警。
+- **FinaSU**：构建时从对应 release APK 解析管理器证书并注入
+  `KSU_EXPECTED_SIZE/HASH`（也可手动覆盖），并执行 `headers_install` +
+  `KSU_REQUIRE_PREINIT=1`；取不到 release 且未提供覆盖值会直接失败。
 
 ## NoMount
 
