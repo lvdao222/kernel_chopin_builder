@@ -18,6 +18,13 @@ fi
 git -C "$dir" fetch --depth=1 origin "$ref"
 git -C "$dir" checkout --quiet --detach FETCH_HEAD
 
+# FinaSU's setup uses `ln -sf`, which follows an existing symlink instead of
+# replacing it. Drop the previous manager link first so drivers/kernelsu
+# really points at this checkout.
+if [[ -L drivers/kernelsu ]]; then
+    rm -f drivers/kernelsu
+fi
+
 FINASU_DIR="$dir" FINASU_KEEP_SOURCE=1 bash "$dir/kernel/setup.sh" --dir "$dir"
 
 printf 'FinaSU %s ready (%s)\n' "$ref" "$(git -C "$dir" rev-parse --short HEAD)"

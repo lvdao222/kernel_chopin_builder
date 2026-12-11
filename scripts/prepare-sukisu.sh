@@ -21,6 +21,10 @@ fi
 git -C "$dir" fetch --depth=1 origin "$ref"
 git -C "$dir" checkout --quiet --detach FETCH_HEAD
 
+if [[ -L drivers/kernelsu ]]; then
+    rm -f drivers/kernelsu
+fi
+
 ln -sfn "$(realpath --relative-to=drivers "$dir/kernel")" drivers/kernelsu
 grep -q 'kernelsu' drivers/Makefile ||
     printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
