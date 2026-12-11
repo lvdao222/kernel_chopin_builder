@@ -18,6 +18,16 @@ fi
 git -C "$dir" fetch --depth=1 origin "$ref"
 git -C "$dir" checkout --quiet --detach FETCH_HEAD
 
+# FinaSU's built-in integration expects the Linux 5.7+ SELinux policy API
+# (struct selinux_policy, selinux_state.policy_mutex/status_page). This 4.14
+# vendor tree still uses the older selinux_ss layout, so refuse early instead
+# of producing a kernel whose manager cannot work.
+if ! grep -q 'struct selinux_policy' security/selinux/include/security.h 2>/dev/null; then
+    printf 'FinaSU %s requires the Linux 5.7+ SELinux policy API; this kernel does not provide it.\n' "$ref" >&2
+    printf 'Use manager=stock|bakasu|sukisu on 4.14, or port FinaSU SELinux support first.\n' >&2
+    exit 1
+fi
+
 # FinaSU targets newer kernels. This 4.14 tree lacks two types/macros the
 # driver assumes the kernel provides, so add them only when missing.
 if ! grep -q 'syscall_fn_t' arch/arm64/include/asm/syscall.h 2>/dev/null; then

@@ -54,7 +54,7 @@ defconfig、驱动、Binder 等内核代码始终来自 fork。
 | --- | --- | --- |
 | `bakasu` | fork 内置 BakaSU 子模块 | `CONFIG_KSU_SUSFS=y`（关闭时走 manual hook） |
 | `sukisu` | `SukiSU-Nova/SukiSU-Nova` `builtin-new` | `CONFIG_KSU_SUSFS=y` + `KSU_SUSFS_INLINE_HOOK=y`；关闭 SUSFS 时用 `KSU_TAMPER_SYSCALL_TABLE=y` |
-| `finasu` | `LyraVoid/FinaSU` | `CONFIG_KSU_SUSFS=y` + `KSU_HOOK_TRACEPOINT=y` |
+| `finasu` | `LyraVoid/FinaSU` | `CONFIG_KSU_SUSFS=y` + `KSU_HOOK_TRACEPOINT=y`；需要 5.7+ SELinux policy API |
 
 - 三者的 `drivers/kernelsu`、`CONFIG_KSU` 命名空间互斥，因此**一次构建只能选一个管理器**。
 - 多管理器支持使用各管理器自身机制：BakaSU 的 `KSU_MULTI_MANAGER_SUPPORT`、SukiSU 的
@@ -65,6 +65,10 @@ defconfig、驱动、Binder 等内核代码始终来自 fork。
 - **FinaSU**：构建时从对应 release APK 解析管理器证书并注入
   `KSU_EXPECTED_SIZE/HASH`（也可手动覆盖），并执行 `headers_install` +
   `KSU_REQUIRE_PREINIT=1`；取不到 release 且未提供覆盖值会直接失败。
+- **FinaSU 与 4.14**：FinaSU v2.0.2 的 `selinux/rules.c` / `selinux_hide.c` 使用
+  `struct selinux_policy`、`selinux_state.policy_mutex`、`status_page` 等 5.7+ API；
+  本 4.14 厂商树仍是旧的 `selinux_ss` 布局。`manager=finasu` 会在准备阶段快速失败，
+  不会产出管理器不可用的内核。
 
 ## NoMount
 
