@@ -34,6 +34,15 @@ on:
         description: 启用 Droidspaces-OSS 容器支持 / Enable Droidspaces-OSS
         type: boolean
         default: false
+      nomount:
+        description: 启用 NoMount VFS 路径重定向 / Enable NoMount (non-GKI built-in)
+        type: boolean
+        default: true
+      nomount_ref:
+        description: 'NoMount 版本 / NoMount ref（留空默认 v2.3.1）'
+        type: string
+        required: false
+        default: ''
       rekernel_ref:
         description: 'Re:Kernel 版本 / Version（留空默认 11.7）'
         type: string
@@ -69,6 +78,7 @@ env:
   KERNEL_REPO: https://github.com/Hwhmi/kernel_xiaomi_mt6891chopin
   KERNEL_REF: ${{ inputs.kernel_ref || 'chopin_16' }}
   KERNEL_DIR: ${{ github.workspace }}/kernel
+  NOMOUNT_REF: ${{ inputs.nomount_ref || 'v2.3.1' }}
   REKERNEL_REF: ${{ inputs.rekernel_ref || '11.7' }}
   KP_REF: ${{ inputs.kpatch_ref || 'main' }}
 
@@ -189,6 +199,14 @@ jobs:
           KP_TARGET_COMPILE: ${{ env.KP_TARGET_COMPILE }}
         run: bash scripts/prepare-kpatch-next.sh build-tools
 
+      - name: Apply NoMount integration
+        if: inputs.nomount
+        shell: bash
+        working-directory: kernel
+        env:
+          NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
+        run: bash scripts/prepare-nomount.sh "$NOMOUNT_REF"
+
       - name: Build kernel
         id: compile
         shell: bash
@@ -197,6 +215,7 @@ jobs:
           DEVICE: ${{ inputs.device }}
           MODE: ${{ inputs.mode }}
           DROIDSPACES: ${{ inputs.droidspaces }}
+          NOMOUNT: ${{ inputs.nomount }}
           INTEGRATIONS: ${{ inputs.integrations }}
           WERROR: ${{ inputs.strict_warnings }}
           LOCALVERSION: ${{ inputs.localversion }}
@@ -214,7 +233,7 @@ jobs:
           {
             echo '### ${{ inputs.device }} / ${{ inputs.mode }} / ${{ inputs.integrations }}'
             echo '```'
-            grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|IKCONFIG_PROC|FREEZER|CGROUP_FREEZER|KSU|LOCALVERSION)' \
+            grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|IKCONFIG_PROC|FREEZER|CGROUP_FREEZER|KSU|NOMOUNT|KEYS|LOCALVERSION)' \
               "$RUNNER_TEMP/kernel-out/.config" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -333,6 +352,7 @@ jobs:
             echo '| mode | ${{ inputs.mode }} |'
             echo '| integrations | ${{ inputs.integrations }} |'
             echo '| droidspaces | ${{ inputs.droidspaces }} |'
+            echo '| nomount | ${{ inputs.nomount }} (${{ env.NOMOUNT_REF }}) |'
             echo '| rekernel_ref | ${{ env.REKERNEL_REF }} |'
             echo '| kpatch_ref | ${{ env.KP_REF }} |'
             echo '| kpms | ${{ inputs.kpms }} |'
@@ -367,6 +387,7 @@ jobs:
             echo '| mode | ${{ inputs.mode }} |'
             echo '| integrations | ${{ inputs.integrations }} |'
             echo '| droidspaces | ${{ inputs.droidspaces }} |'
+            echo '| nomount | ${{ inputs.nomount }} (${{ env.NOMOUNT_REF }}) |'
             echo '| rekernel_ref | ${{ env.REKERNEL_REF }} |'
             echo '| kpatch_ref | ${{ env.KP_REF }} |'
             echo '| kpms | ${{ inputs.kpms }} |'

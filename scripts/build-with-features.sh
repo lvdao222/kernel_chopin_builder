@@ -19,6 +19,12 @@ case "$droidspaces" in
     *) printf 'DROIDSPACES must be true or false\n' >&2; exit 2 ;;
 esac
 
+nomount=${NOMOUNT:-false}
+case "$nomount" in
+    true|false) ;;
+    *) printf 'NOMOUNT must be true or false\n' >&2; exit 2 ;;
+esac
+
 device=$1
 mode=$2
 output=$(realpath -m "$3")
@@ -76,6 +82,9 @@ kmake=(make O="$output" ARCH=arm64 CC=clang LD=ld.lld
 fragments=()
 if [[ "$droidspaces" == true ]]; then
     fragments+=(arch/arm64/configs/droidspaces.config)
+fi
+if [[ "$nomount" == true ]]; then
+    fragments+=(arch/arm64/configs/nomount.config)
 fi
 # integrations is a "+"-separated list, so translate it into a comma list
 # before glob matching; "rekernel+kpatch" must match both patterns.
@@ -160,6 +169,11 @@ if [[ "$droidspaces" == true ]]; then
         required+=("$setting")
     done < <(grep '^CONFIG_' arch/arm64/configs/droidspaces.config)
 fi
+if [[ "$nomount" == true ]]; then
+    while IFS= read -r setting; do
+        required+=("$setting")
+    done < <(grep '^CONFIG_' arch/arm64/configs/nomount.config)
+fi
 case "$integration_list" in
     *,rekernel,*) required+=(CONFIG_REKERNEL=y CONFIG_CGROUP_FREEZER=y CONFIG_FREEZER=y) ;;
 esac
@@ -187,9 +201,9 @@ test -s "$output/arch/arm64/boot/Image.gz-dtb"
 
 kernel_release=$(cat "$output/include/config/kernel.release" 2>/dev/null || echo unknown)
 {
-    printf 'device=%s\nmode=%s\nintegrations=%s\nkernel_commit=%s\nroot_commit=%s\ndroidspaces=%s\nkernel_release=%s\nlocalversion=%s\n' \
+    printf 'device=%s\nmode=%s\nintegrations=%s\nkernel_commit=%s\nroot_commit=%s\ndroidspaces=%s\nnomount=%s\nkernel_release=%s\nlocalversion=%s\n' \
         "$device" "$mode" "$integrations" "$(git rev-parse HEAD)" "$root_commit" "$droidspaces" \
-        "$kernel_release" "$localversion"
-    grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|FREEZER|CGROUP_FREEZER|KSU|KSU_SUSFS|THREAD_INFO_IN_TASK|LOCALVERSION)=' \
+        "$nomount" "$kernel_release" "$localversion"
+    grep -E '^CONFIG_(REKERNEL|KALLSYMS|KALLSYMS_ALL|DEBUG_KERNEL|IKCONFIG|FREEZER|CGROUP_FREEZER|KSU|KSU_SUSFS|THREAD_INFO_IN_TASK|NOMOUNT|KEYS|LOCALVERSION)=' \
         "$output/.config" | sort
 } > "$output/build-info.txt"

@@ -8,9 +8,10 @@ GitHub Actions 工作流功能，但构建用的内核源码不再来自本仓�
 ## 工作流
 
 - `.github/workflows/chopin-ares-kernel.yml`
-  基础构建：`stock` / `bakasu` / `susfs`，可选 Droidspaces，上传 `Image.gz-dtb`。
+  基础构建：`stock` / `bakasu` / `susfs`，可选 Droidspaces / NoMount，上传
+  `Image.gz-dtb`。
 - `.github/workflows/build-kernel-features.yml`
-  完整构建：Re:Kernel、KPatch-Next（含 KPM 嵌入）、AnyKernel3 打包并发布到
+  完整构建：Re:Kernel、KPatch-Next（含 KPM 嵌入）、NoMount、AnyKernel3 打包并发布到
   `latest-ak3` release。
 
 ## 源码如何进入工作区
@@ -23,7 +24,7 @@ GitHub Actions 工作流功能，但构建用的内核源码不再来自本仓�
 3. 把本仓库的构建工具覆盖到源码树：
    - `scripts/*.sh` → `kernel/scripts/`
    - `patches/` → `kernel/patches/`
-   - `arch/arm64/configs/{droidspaces,rekernel,kpatch}.config` →
+   - `arch/arm64/configs/{droidspaces,rekernel,kpatch,nomount}.config` →
      `kernel/arch/arm64/configs/`
 4. 在 `kernel/` 中执行原有的 `build-chopin-family.sh` 或
    `build-with-features.sh`。
@@ -38,8 +39,22 @@ defconfig、驱动、Binder 等内核代码始终来自 fork。
 | `mode` | `stock` 无 root；`bakasu` 仅 BakaSU；`susfs` BakaSU + SUSFS。 |
 | `integrations` | `rekernel`、`kpatch` 或两者。 |
 | `droidspaces` | 合并 `droidspaces.config` 片段。 |
+| `nomount` | 按官方非 GKI 方式把 NoMount 以 built-in 集成到 `fs/nomount`（默认开启）。 |
+| `nomount_ref` | NoMount 分支 / 标签，留空使用 `v2.3.1`。 |
 | `kernel_ref` | 源码分支 / 标签，留空使用 `chopin_16`。 |
 | `localversion` | 自定义内核名后缀。 |
+
+## NoMount
+
+NoMount 是 VFS 路径重定向框架。本项目是 4.14 非 GKI 内核，因此按官方
+[kernel/README.md](https://github.com/maxsteeel/nomount/blob/master/kernel/README.md)
+的 “Automatic Built-in Integration” 方式集成：
+
+1. `scripts/prepare-nomount.sh` 拉取指定 ref 的 `kernel/setup.sh` 并执行；脚本会
+   克隆源码到 `kernel/NoMount`，建立 `fs/nomount` 符号链接，并写入
+   `fs/Makefile` / `fs/Kconfig`。
+2. 构建设置 `CONFIG_NOMOUNT=y`（`select KEYS`），由 `fs/nomount` 参与内核编译。
+3. 用户态仍使用 NoMount 官方 Metamodule + `nm` 命令管理规则；内核只提供 VFS 支持。
 
 ## 说明
 

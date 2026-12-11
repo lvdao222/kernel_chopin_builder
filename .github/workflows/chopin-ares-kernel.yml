@@ -25,6 +25,15 @@ on:
         description: Enable Droidspaces-OSS kernel support
         type: boolean
         default: false
+      nomount:
+        description: Enable NoMount VFS path redirection (non-GKI built-in)
+        type: boolean
+        default: true
+      nomount_ref:
+        description: 'NoMount ref to integrate (defaults to v2.3.1)'
+        type: string
+        required: false
+        default: ''
       bakasu_ref:
         description: 'Optional BakaSU branch, tag, or SHA (defaults to main)'
         type: string
@@ -42,6 +51,7 @@ env:
   KERNEL_REPO: https://github.com/Hwhmi/kernel_xiaomi_mt6891chopin
   KERNEL_REF: ${{ inputs.kernel_ref || 'chopin_16' }}
   KERNEL_DIR: ${{ github.workspace }}/kernel
+  NOMOUNT_REF: ${{ inputs.nomount_ref || 'v2.3.1' }}
 
 jobs:
   build:
@@ -107,6 +117,14 @@ jobs:
             "$toolchains/gcc-arm32/bin" >> "$GITHUB_PATH"
           printf 'LD_LIBRARY_PATH=%s\n' "$toolchains/clang/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
+      - name: Apply NoMount integration
+        if: inputs.nomount
+        shell: bash
+        working-directory: kernel
+        env:
+          NOMOUNT_REF: ${{ env.NOMOUNT_REF }}
+        run: bash scripts/prepare-nomount.sh "$NOMOUNT_REF"
+
       - name: Build kernel and device tree
         id: compile
         shell: bash
@@ -115,6 +133,7 @@ jobs:
           DEVICE: ${{ inputs.device }}
           MODE: ${{ inputs.mode }}
           DROIDSPACES: ${{ inputs.droidspaces }}
+          NOMOUNT: ${{ inputs.nomount }}
           BAKASU_REF: ${{ inputs.bakasu_ref }}
         run: |
           bash scripts/build-chopin-family.sh "$DEVICE" "$MODE" "$RUNNER_TEMP/kernel-out" 2>&1 |
