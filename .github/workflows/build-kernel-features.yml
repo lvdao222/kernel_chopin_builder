@@ -13,7 +13,7 @@ on:
           - chopin
           - ares
       manager:
-        description: '管理器 / KSU manager（stock=无 root、bakasu、sukisu、finasu）'
+        description: '管理器 / KSU manager（stock=无 root、bakasu、sukisu；finasu 需 5.7+ 源码）'
         type: choice
         required: true
         default: bakasu

@@ -13,7 +13,7 @@ on:
           - chopin
           - ares
       manager:
-        description: 'KSU manager (stock = no root, bakasu, sukisu, finasu)'
+        description: 'KSU manager (stock = no root, bakasu, sukisu; finasu needs a 5.7+ source)'
         type: choice
         required: true
         default: bakasu
