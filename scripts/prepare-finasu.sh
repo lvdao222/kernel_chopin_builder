@@ -22,7 +22,7 @@ git -C "$dir" checkout --quiet --detach FETCH_HEAD
 # driver assumes the kernel provides, so add them only when missing.
 if ! grep -q 'syscall_fn_t' arch/arm64/include/asm/syscall.h 2>/dev/null; then
     hook="$dir/kernel/hook/syscall_hook.h"
-    if ! grep -q 'typedef long (\*syscall_fn_t)' "$hook"; then
+    if ! grep -q 'defined(__aarch64__)' "$hook"; then
         sed -i '/#include <asm\/syscall.h>/a\
 #if defined(__aarch64__)\ntypedef long (*syscall_fn_t)(const struct pt_regs *);\n#endif' "$hook"
     fi
